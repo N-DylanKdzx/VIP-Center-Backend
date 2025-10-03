@@ -1,0 +1,135 @@
+package com.gimnasio.fit.entity;
+
+import jakarta.persistence.*;
+import lombok.*;
+
+import java.time.Instant;
+import java.time.LocalDate;
+
+/**
+ * Clientes del gimnasio (NO son usuarios del sistema).
+ * 
+ * Estado calculado dinámicamente:
+ * - Activo: fecha_vencimiento >= HOY AND qr_activo = true
+ * - Vencido: fecha_vencimiento < HOY
+ * - Sin membresía: fecha_vencimiento IS NULL
+ * - QR deshabilitado: qr_activo = false
+ */
+@AllArgsConstructor
+@NoArgsConstructor
+@Getter
+@Setter
+@Entity
+@Table(name = "clientes",
+       uniqueConstraints = {
+           @UniqueConstraint(name = "uk_cliente_unico", 
+                           columnNames = {"nombre", "apellido", "telefono"})
+       },
+       indexes = {
+           @Index(name = "idx_telefono", columnList = "telefono"),
+           @Index(name = "idx_qr_acceso", columnList = "qr_acceso"),
+           @Index(name = "idx_fecha_vencimiento", columnList = "fecha_vencimiento"),
+           @Index(name = "idx_qr_estado", columnList = "qr_acceso, qr_activo")
+       })
+public class Cliente {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Integer id;
+
+    @Column(length = 100, nullable = false)
+    private String nombre;
+
+    @Column(length = 100, nullable = false)
+    private String apellido;
+
+    @Column(length = 20, nullable = false)
+    private String telefono;
+
+    @Column(length = 100)
+    private String email;
+
+    @Column(length = 20)
+    private String dni;
+
+    /**
+     * Código QR único para acceso al gimnasio.
+     * - Se genera SOLO en el primer pago confirmado
+     * - NULL hasta que se realice el primer pago
+     * - Soporta UUID v4 (36 chars) o SHA256 base64 (44 chars)
+     */
+    @Column(name = "qr_acceso", length = 64, unique = true)
+    private String qrAcceso;
+
+    /**
+     * Indica si el QR está activo.
+     * - false si fue reportado perdido/robado
+     * - Al regenerar QR, el anterior se marca como inactivo
+     */
+    @Column(name = "qr_activo", nullable = false)
+    private Boolean qrActivo = true;
+
+    /**
+     * Fecha hasta la cual la membresía está vigente.
+     * - Se actualiza automáticamente al confirmar pago
+     * - NUNCA actualizar manualmente sin crear registro en pagos
+     * - NULL = sin membresía activa
+     */
+    @Column(name = "fecha_vencimiento")
+    private LocalDate fechaVencimiento;
+
+    /**
+     * Usuario del sistema que registró a este cliente.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "registrado_por")
+    private Usuario registradoPor;
+
+    @Column(name = "fecha_registro", insertable = false, updatable = false)
+    private Instant fechaRegistro;
+
+    @Column(columnDefinition = "TEXT")
+    private String notas;
+
+    // ====================================
+    // Métodos de conveniencia
+    // ====================================
+
+    /**
+     * Calcula el estado actual del cliente basado en:
+     * - fecha_vencimiento
+     * - qr_activo
+     * 
+     * @return Estado: "activo", "vencido", "sin_membresia", "qr_deshabilitado"
+     */
+    @Transient
+    public String getEstado() {
+        if (fechaVencimiento == null) {
+            return "sin_membresia";
+        }
+        if (!qrActivo) {
+            return "qr_deshabilitado";
+        }
+        LocalDate hoy = LocalDate.now();
+        if (fechaVencimiento.isAfter(hoy) || fechaVencimiento.isEqual(hoy)) {
+            return "activo";
+        }
+        return "vencido";
+    }
+
+    /**
+     * Retorna el nombre completo del cliente.
+     */
+    @Transient
+    public String getNombreCompleto() {
+        return nombre + " " + apellido;
+    }
+
+    /**
+     * Verifica si el cliente tiene membresía activa.
+     */
+    @Transient
+    public boolean tieneMembresiaActiva() {
+        return "activo".equals(getEstado());
+    }
+}
