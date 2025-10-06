@@ -6,6 +6,7 @@ import com.gimnasio.fit.dto.CrearClienteRequest;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 public interface ClienteService {
     
@@ -86,4 +87,13 @@ public interface ClienteService {
      * Por ahora hace eliminación física.
      */
     void eliminar(Integer id);
+
+    /**
+     * Regenera el código QR del cliente (nuevo UUID).
+     * El QR anterior se considera inválido y el nuevo se marca como activo.
+     */
+    ClienteResponse regenerarQr(Integer id);
+
+    List<Map<String, Object>> obtenerMetricasMensuales();
+
 }

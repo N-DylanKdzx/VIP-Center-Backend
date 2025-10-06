@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -95,4 +96,7 @@ public interface ClienteRepository extends JpaRepository<Cliente, Integer> {
             ORDER BY c.id
             """)
     List<Cliente> findAllWithRegistrador();
+
+    List<Cliente> findByFechaRegistroBetween(LocalDateTime inicio, LocalDateTime fin);
+
 }

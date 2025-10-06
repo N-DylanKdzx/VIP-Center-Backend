@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Map;
 
 /**
  * API REST para gestión de clientes del gimnasio.
@@ -157,5 +158,23 @@ public class ClienteController {
             return ResponseEntity.noContent().build();
         }
         return ResponseEntity.ok(clientes);
+    }
+    /**
+     * 🔁 Regenera el código QR de un cliente.
+     * Desactiva el anterior y genera uno nuevo activo automáticamente.
+     *
+     * Ejemplo:
+     * PATCH /api/clientes/{id}/regenerar-qr
+     */
+    @PatchMapping("/{id}/regenerar-qr")
+    public ResponseEntity<ClienteResponse> regenerarQr(@PathVariable Integer id) {
+        ClienteResponse response = clienteService.regenerarQr(id);
+        return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/metricas/mensuales")
+    public ResponseEntity<List<Map<String, Object>>> metricasMensuales() {
+        List<Map<String, Object>> resultado = clienteService.obtenerMetricasMensuales();
+        return ResponseEntity.ok(resultado);
     }
 }

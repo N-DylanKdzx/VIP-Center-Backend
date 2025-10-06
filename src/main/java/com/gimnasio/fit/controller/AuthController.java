@@ -27,48 +27,56 @@ public class AuthController {
     private final UsuarioRepository usuarioRepository;
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody AuthRequest request) {
-        Authentication authentication = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        request.getEmail(),
-                        request.getPassword()
-                )
-        );
+    public ResponseEntity<?> login(@Valid @RequestBody AuthRequest request) {
+        try {
+            Authentication authentication = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(
+                            request.getEmail(),
+                            request.getPassword()
+                    )
+            );
 
-        SecurityContextHolder.getContext().setAuthentication(authentication);
+            SecurityContextHolder.getContext().setAuthentication(authentication);
 
-        UserDetails principal = (UserDetails) authentication.getPrincipal();
-        Usuario usuario = usuarioRepository.fetchWithRolesAndPermisos(principal.getUsername()).orElseThrow();
+            UserDetails principal = (UserDetails) authentication.getPrincipal();
+            Usuario usuario = usuarioRepository.fetchWithRolesAndPermisos(principal.getUsername())
+                    .orElseThrow();
 
-        Set<String> roles = usuario.getUsuarioRoles().stream()
-                .map(ur -> ur.getRol().getNombre())
-                .collect(Collectors.toSet());
+            Set<String> roles = usuario.getUsuarioRoles().stream()
+                    .map(ur -> ur.getRol().getNombre())
+                    .collect(Collectors.toSet());
 
-        Set<String> permisos = usuario.getUsuarioRoles().stream()
-                .flatMap(ur -> ur.getRol().getRolPermisos().stream())
-                .map(rp -> rp.getPermiso().getCodigo())
-                .collect(Collectors.toSet());
+            Set<String> permisos = usuario.getUsuarioRoles().stream()
+                    .flatMap(ur -> ur.getRol().getRolPermisos().stream())
+                    .map(rp -> rp.getPermiso().getCodigo())
+                    .collect(Collectors.toSet());
 
-        Map<String,Object> claims = new HashMap<>();
-        claims.put("roles", roles);
-        claims.put("permisos", permisos);
+            Map<String,Object> claims = new HashMap<>();
+            claims.put("roles", roles);
+            claims.put("permisos", permisos);
 
-        String accessToken = jwtUtil.generateAccessToken(usuario.getEmail(), claims);
-        String refreshToken = jwtUtil.generateRefreshToken(usuario.getEmail());
+            String accessToken = jwtUtil.generateAccessToken(usuario.getEmail(), claims);
+            String refreshToken = jwtUtil.generateRefreshToken(usuario.getEmail());
 
-        AuthResponse resp = AuthResponse.builder()
-                .accessToken(accessToken)
-                .refreshToken(refreshToken)
-                .tokenType("Bearer")
-                .expiresIn(3600L)
-                .userId(usuario.getId())
-                .email(usuario.getEmail())
-                .nombreCompleto(usuario.getNombre() + " " + usuario.getApellido())
-                .roles(roles)
-                .permisos(permisos)
-                .build();
+            AuthResponse resp = AuthResponse.builder()
+                    .accessToken(accessToken)
+                    .refreshToken(refreshToken)
+                    .tokenType("Bearer")
+                    .expiresIn(3600L)
+                    .userId(usuario.getId())
+                    .email(usuario.getEmail())
+                    .nombreCompleto(usuario.getNombre() + " " + usuario.getApellido())
+                    .roles(roles)
+                    .permisos(permisos)
+                    .build();
 
-        return ResponseEntity.ok(resp);
+            return ResponseEntity.ok(resp);
+
+        } catch (BadCredentialsException e) {
+            return ResponseEntity.status(401).body(Map.of("error", "Credenciales incorrectas"));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("error", "Error interno en el login"));
+        }
     }
 
     @PostMapping("/refresh")

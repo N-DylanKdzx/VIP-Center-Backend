@@ -4,7 +4,6 @@ import com.gimnasio.fit.dto.ActualizarClienteRequest;
 import com.gimnasio.fit.dto.ClienteResponse;
 import com.gimnasio.fit.dto.CrearClienteRequest;
 import com.gimnasio.fit.entity.Cliente;
-import com.gimnasio.fit.entity.Usuario;
 import com.gimnasio.fit.repository.ClienteRepository;
 import com.gimnasio.fit.repository.UsuarioRepository;
 import com.gimnasio.fit.service.ClienteService;
@@ -14,7 +13,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.List;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -24,10 +25,13 @@ public class ClienteServiceImpl implements ClienteService {
     private final ClienteRepository clienteRepository;
     private final UsuarioRepository usuarioRepository;
 
+    // ============================================================
+    // CREAR CLIENTE (con QR automático)
+    // ============================================================
     @Override
     @Transactional
     public ClienteResponse crear(CrearClienteRequest request, Integer registradoPorId) {
-        // Validar que no exista otro cliente con la misma combinación
+        // Validar duplicado por nombre+apellido+teléfono
         if (clienteRepository.existsByNombreAndApellidoAndTelefono(
                 request.getNombre(),
                 request.getApellido(),
@@ -44,9 +48,14 @@ public class ClienteServiceImpl implements ClienteService {
         cliente.setEmail(request.getEmail());
         cliente.setDni(request.getDni());
         cliente.setNotas(request.getNotas());
-        cliente.setQrActivo(true); // Por defecto activo
-        // qrAcceso y fechaVencimiento quedan NULL hasta el primer pago
 
+        // 🔹 Generar QR único automáticamente
+        String qrAcceso = UUID.randomUUID().toString();
+        cliente.setQrAcceso(qrAcceso);
+        cliente.setQrActivo(true); // activo por defecto
+        cliente.setFechaVencimiento(null); // sin membresía aún
+
+        // 🔹 Registrar usuario creador si existe
         if (registradoPorId != null) {
             usuarioRepository.findById(registradoPorId)
                     .ifPresent(cliente::setRegistradoPor);
@@ -56,21 +65,18 @@ public class ClienteServiceImpl implements ClienteService {
         return mapearAResponse(guardado);
     }
 
+    // ============================================================
+    // ACTUALIZAR CLIENTE
+    // ============================================================
     @Override
     @Transactional
     public ClienteResponse actualizar(Integer id, ActualizarClienteRequest request) {
         Cliente cliente = clienteRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Cliente no encontrado con ID: " + id));
 
-        // Actualizar solo campos no nulos
-        if (request.getNombre() != null) {
-            cliente.setNombre(request.getNombre());
-        }
-        if (request.getApellido() != null) {
-            cliente.setApellido(request.getApellido());
-        }
+        if (request.getNombre() != null) cliente.setNombre(request.getNombre());
+        if (request.getApellido() != null) cliente.setApellido(request.getApellido());
         if (request.getTelefono() != null) {
-            // Validar que no exista otro cliente con la nueva combinación
             if (!request.getTelefono().equals(cliente.getTelefono())) {
                 if (clienteRepository.existsByNombreAndApellidoAndTelefono(
                         cliente.getNombre(),
@@ -82,20 +88,17 @@ public class ClienteServiceImpl implements ClienteService {
             }
             cliente.setTelefono(request.getTelefono());
         }
-        if (request.getEmail() != null) {
-            cliente.setEmail(request.getEmail());
-        }
-        if (request.getDni() != null) {
-            cliente.setDni(request.getDni());
-        }
-        if (request.getNotas() != null) {
-            cliente.setNotas(request.getNotas());
-        }
+        if (request.getEmail() != null) cliente.setEmail(request.getEmail());
+        if (request.getDni() != null) cliente.setDni(request.getDni());
+        if (request.getNotas() != null) cliente.setNotas(request.getNotas());
 
         Cliente actualizado = clienteRepository.save(cliente);
         return mapearAResponse(actualizado);
     }
 
+    // ============================================================
+    // OBTENER CLIENTE POR ID
+    // ============================================================
     @Override
     @Transactional(readOnly = true)
     public ClienteResponse buscarPorId(Integer id) {
@@ -104,6 +107,9 @@ public class ClienteServiceImpl implements ClienteService {
         return mapearAResponse(cliente);
     }
 
+    // ============================================================
+    // BUSCAR POR TELÉFONO
+    // ============================================================
     @Override
     @Transactional(readOnly = true)
     public ClienteResponse buscarPorTelefono(String telefono) {
@@ -112,6 +118,9 @@ public class ClienteServiceImpl implements ClienteService {
         return mapearAResponse(cliente);
     }
 
+    // ============================================================
+    // BUSCAR POR QR
+    // ============================================================
     @Override
     @Transactional(readOnly = true)
     public ClienteResponse buscarPorQr(String qrAcceso) {
@@ -120,6 +129,9 @@ public class ClienteServiceImpl implements ClienteService {
         return mapearAResponse(cliente);
     }
 
+    // ============================================================
+    // BUSCAR POR NOMBRE O APELLIDO
+    // ============================================================
     @Override
     @Transactional(readOnly = true)
     public List<ClienteResponse> buscarPorNombreOApellido(String termino) {
@@ -128,6 +140,9 @@ public class ClienteServiceImpl implements ClienteService {
                 .collect(Collectors.toList());
     }
 
+    // ============================================================
+    // LISTADOS
+    // ============================================================
     @Override
     @Transactional(readOnly = true)
     public List<ClienteResponse> listarTodos() {
@@ -172,6 +187,9 @@ public class ClienteServiceImpl implements ClienteService {
                 .collect(Collectors.toList());
     }
 
+    // ============================================================
+    // ELIMINAR CLIENTE
+    // ============================================================
     @Override
     @Transactional
     public void eliminar(Integer id) {
@@ -181,10 +199,60 @@ public class ClienteServiceImpl implements ClienteService {
         clienteRepository.deleteById(id);
     }
 
-    // ====================================
-    // Método auxiliar de mapeo
-    // ====================================
+    // ============================================================
+    // (Opcional) REGENERAR QR
+    // ============================================================
+    @Transactional
+    public ClienteResponse regenerarQr(Integer id) {
+        Cliente cliente = clienteRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Cliente no encontrado con ID: " + id));
+        cliente.setQrActivo(false); // desactiva el anterior por seguridad
+        cliente.setQrAcceso(UUID.randomUUID().toString());
+        cliente.setQrActivo(true);
+        Cliente actualizado = clienteRepository.save(cliente);
+        return mapearAResponse(actualizado);
+    }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> obtenerMetricasMensuales() {
+        List<Map<String, Object>> resultado = new ArrayList<>();
+
+        // Inicializar meses 1-12
+        String[] nombresMeses = {
+                "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+                "Jul", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"
+        };
+
+        // Cargar clientes del año actual
+        LocalDate inicio = LocalDate.of(LocalDate.now().getYear(), 1, 1);
+        LocalDate fin = LocalDate.of(LocalDate.now().getYear(), 12, 31);
+        List<Cliente> clientes = clienteRepository.findByFechaRegistroBetween(inicio.atStartOfDay(), fin.atTime(23, 59));
+
+        ZoneId zona = ZoneId.systemDefault(); // o ZoneId.of("America/Lima")
+
+        Map<Integer, Long> conteo = clientes.stream()
+                .collect(Collectors.groupingBy(
+                        c -> LocalDateTime.ofInstant(c.getFechaRegistro(), zona).getMonthValue(),
+                        Collectors.counting()
+                ));
+
+
+        // Mapear a respuesta con nombres
+        for (int i = 1; i <= 12; i++) {
+            Map<String, Object> fila = new HashMap<>();
+            fila.put("mes", nombresMeses[i - 1]);
+            fila.put("total", conteo.getOrDefault(i, 0L));
+            resultado.add(fila);
+        }
+
+        return resultado;
+    }
+
+
+    // ============================================================
+    // MAPEO ENTITY → DTO
+    // ============================================================
     private ClienteResponse mapearAResponse(Cliente cliente) {
         ClienteResponse.ClienteResponseBuilder builder = ClienteResponse.builder()
                 .id(cliente.getId())
