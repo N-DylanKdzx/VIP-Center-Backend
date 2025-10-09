@@ -4,7 +4,6 @@ import com.gimnasio.fit.dto.ActualizarClienteRequest;
 import com.gimnasio.fit.dto.ClienteResponse;
 import com.gimnasio.fit.dto.CrearClienteRequest;
 
-import java.time.LocalDate;
 import java.util.List;
 
 public interface ClienteService {

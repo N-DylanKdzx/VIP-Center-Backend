@@ -2,15 +2,15 @@ package com.gimnasio.fit.serviceImpl;
 
 import com.gimnasio.fit.entity.Permiso;
 import com.gimnasio.fit.repository.PermisoRepository;
-import com.gimnasio.fit.service.PermisoService;
+import com.gimnasio.fit.service.PermisoServiceOldInterface;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 
-@Service
+@Service("permisoServiceOld")
 @RequiredArgsConstructor
-public class PermisoServiceImpl implements PermisoService {
+public class PermisoServiceImpl implements PermisoServiceOldInterface {
 
     private final PermisoRepository permisoRepository;
 

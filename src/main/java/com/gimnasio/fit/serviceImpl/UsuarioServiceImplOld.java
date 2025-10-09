@@ -12,9 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Optional;
 
-@Service
+@Service("usuarioServiceOld")
 @RequiredArgsConstructor
-public class UsuarioServiceImpl implements UsuarioService {
+public class UsuarioServiceImplOld implements UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
     private final RolRepository rolRepository;
@@ -45,13 +45,13 @@ public class UsuarioServiceImpl implements UsuarioService {
     @Override
     @Transactional
     public void asignarRol(Integer usuarioId, Integer rolId, Integer asignadoPor) {
-        Usuario usuario = usuarioRepository.findById(usuarioId)
+        Usuario usuario = usuarioRepository.findById(usuarioId.longValue()) // ✅ Convertir a Long
                 .orElseThrow(() -> new EntityNotFoundException("Usuario no encontrado"));
-        Rol rol = rolRepository.findById(rolId)
+        Rol rol = rolRepository.findById(rolId.longValue()) // ✅ Convertir a Long
                 .orElseThrow(() -> new EntityNotFoundException("Rol no encontrado"));
 
         boolean yaExiste = usuario.getUsuarioRoles().stream()
-                .anyMatch(ur -> ur.getRol().getId().equals(rolId));
+                .anyMatch(ur -> ur.getRol().getId().equals(rolId.longValue())); // ✅ Convertir a Long
         if (yaExiste) {
             return;
         }
@@ -60,7 +60,7 @@ public class UsuarioServiceImpl implements UsuarioService {
         ur.setUsuario(usuario);
         ur.setRol(rol);
         if (asignadoPor != null) {
-            usuarioRepository.findById(asignadoPor).ifPresent(ur::setAsignadoPor);
+            usuarioRepository.findById(asignadoPor.longValue()).ifPresent(ur::setAsignadoPor); // ✅ Convertir a Long
         }
         usuario.getUsuarioRoles().add(ur);
         usuarioRolRepository.save(ur);

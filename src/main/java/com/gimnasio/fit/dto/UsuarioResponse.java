@@ -2,17 +2,26 @@ package com.gimnasio.fit.dto;
 
 import lombok.*;
 
-import java.util.Set;
+import java.time.Instant;
+import java.util.List;
 
-@AllArgsConstructor
+/**
+ * DTO de respuesta para información de usuario/empleado
+ */
+@Data
 @NoArgsConstructor
-@Getter
-@Setter
+@AllArgsConstructor
 @Builder
 public class UsuarioResponse {
-    private Integer id;
+    private Long id;
     private String email;
-    private String nombreCompleto;
+    private String nombre;
+    private String apellido;
+    private String telefono;
     private Boolean activo;
-    private Set<String> roles;
+    private Boolean debeCambiarPassword;
+    private Instant fechaBloqueo;
+    private List<RolDTO> roles; // Lista de objetos Rol completos
+    private Instant fechaCreacion;
+    private Instant fechaModificacion;
 }

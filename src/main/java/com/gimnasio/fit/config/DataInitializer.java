@@ -41,7 +41,7 @@ public class DataInitializer implements CommandLineRunner {
         });
 
         // 3. Asociar todos los permisos al rol admin (si faltan)
-        Set<Integer> idsYaAsociados = rolAdmin.getRolPermisos().stream()
+        Set<Long> idsYaAsociados = rolAdmin.getRolPermisos().stream() // ✅ Cambiado a Long
                 .map(rp -> rp.getPermiso().getId())
                 .collect(Collectors.toSet());
 
@@ -58,15 +58,32 @@ public class DataInitializer implements CommandLineRunner {
             rolPermisoRepository.saveAll(nuevos);
         }
 
-        // 4. Crear usuario admin (si no existe)
-        Usuario admin = usuarioRepository.findByEmail("admin@gym.com").orElseGet(() -> {
+        // 4. Crear usuario admin (si no existe) - DESDE VARIABLES DE ENTORNO
+        String adminEmail = System.getenv("ADMIN_EMAIL");
+        String adminPassword = System.getenv("ADMIN_PASSWORD");
+        
+        // Valores por defecto SOLO para desarrollo local (NO usar en producción)
+        if (adminEmail == null || adminEmail.isBlank()) {
+            adminEmail = "admin@gym.com";
+            System.out.println("⚠️ ADVERTENCIA: Usando email admin por defecto. Configure ADMIN_EMAIL en producción.");
+        }
+        if (adminPassword == null || adminPassword.isBlank()) {
+            adminPassword = "Admin123!";
+            System.out.println("⚠️ ADVERTENCIA: Usando password admin por defecto. Configure ADMIN_PASSWORD en producción.");
+        }
+        
+        final String emailFinal = adminEmail;
+        final String passwordFinal = adminPassword;
+        
+        Usuario admin = usuarioRepository.findByEmail(emailFinal).orElseGet(() -> {
             Usuario u = new Usuario();
-            u.setEmail("admin@gym.com");
-            u.setPasswordHash(passwordEncoder.encode("admin123"));
+            u.setEmail(emailFinal);
+            u.setPasswordHash(passwordEncoder.encode(passwordFinal));
             u.setNombre("Admin");
             u.setApellido("Principal");
             u.setTelefono("000000000");
             u.setActivo(true);
+            u.setDebeCambiarPassword(true); // 🔐 OBLIGAR cambio de contraseña en primer login
             return usuarioRepository.save(u);
         });
 
@@ -115,8 +132,10 @@ public class DataInitializer implements CommandLineRunner {
                 String[] parts = code.split("\\.");
                 String modulo = parts[0];
                 String accion = parts.length > 1 ? parts[1] : "accion";
+                
                 Permiso nuevo = new Permiso();
                 nuevo.setCodigo(code);
+                nuevo.setNombre(generarNombrePermiso(code)); // ✅ EPIC 2.5: campo requerido
                 nuevo.setModulo(modulo);
                 nuevo.setAccion(accion);
                 nuevo.setDescripcion("Permiso " + code);
@@ -125,5 +144,33 @@ public class DataInitializer implements CommandLineRunner {
             result.put(code, p);
         }
         return result;
+    }
+    
+    /**
+     * Genera un nombre legible para el permiso basado en su código
+     */
+    private String generarNombrePermiso(String codigo) {
+        return switch (codigo) {
+            case "clientes.crear" -> "Crear Cliente";
+            case "clientes.leer" -> "Ver Clientes";
+            case "clientes.actualizar" -> "Actualizar Cliente";
+            case "clientes.eliminar" -> "Eliminar Cliente";
+            case "usuarios.crear" -> "Crear Usuario";
+            case "usuarios.leer" -> "Ver Usuarios";
+            case "usuarios.actualizar" -> "Actualizar Usuario";
+            case "usuarios.eliminar" -> "Eliminar Usuario";
+            case "usuarios.asignar_roles" -> "Asignar Roles";
+            case "roles.crear" -> "Crear Rol";
+            case "roles.leer" -> "Ver Roles";
+            case "roles.actualizar" -> "Actualizar Rol";
+            case "roles.eliminar" -> "Eliminar Rol";
+            case "roles.asignar_permisos" -> "Asignar Permisos";
+            case "permisos.leer" -> "Ver Permisos";
+            case "reportes.ingresos" -> "Reportes de Ingresos";
+            case "reportes.asistencia" -> "Reportes de Asistencia";
+            case "suscripciones.crear" -> "Crear Suscripción";
+            case "suscripciones.renovar" -> "Renovar Suscripción";
+            default -> "Permiso " + codigo;
+        };
     }
 }

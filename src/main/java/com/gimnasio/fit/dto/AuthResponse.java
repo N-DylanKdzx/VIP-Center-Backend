@@ -13,9 +13,17 @@ public class AuthResponse {
     private String refreshToken;
     private String tokenType;   // "Bearer"
     private Long expiresIn;     // segundos (access)
-    private Integer userId;
+    private Long userId; // ✅ Cambiado de Integer a Long
     private String email;
-    private String nombreCompleto;
+    private String nombre;
+    private String apellido;
+    private String telefono;
     private Set<String> roles;
     private Set<String> permisos;
+    
+    /**
+     * Indica si el usuario debe cambiar su contraseña.
+     * Si es true, el frontend debe redirigir a pantalla de cambio de contraseña.
+     */
+    private Boolean debeCambiarPassword;
 }

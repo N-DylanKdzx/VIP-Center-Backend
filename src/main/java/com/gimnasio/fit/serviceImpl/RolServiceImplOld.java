@@ -9,9 +9,9 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Optional;
 
-@Service
+@Service("rolServiceOld")
 @RequiredArgsConstructor
-public class RolServiceImpl implements RolService {
+public class RolServiceImplOld implements RolService {
 
     private final RolRepository rolRepository;
 

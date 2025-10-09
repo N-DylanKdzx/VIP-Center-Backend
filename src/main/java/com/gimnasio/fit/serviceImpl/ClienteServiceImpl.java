@@ -48,7 +48,7 @@ public class ClienteServiceImpl implements ClienteService {
         // qrAcceso y fechaVencimiento quedan NULL hasta el primer pago
 
         if (registradoPorId != null) {
-            usuarioRepository.findById(registradoPorId)
+            usuarioRepository.findById(registradoPorId.longValue()) // ✅ Convertir Integer a Long
                     .ifPresent(cliente::setRegistradoPor);
         }
 

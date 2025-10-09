@@ -1,5 +1,6 @@
 package com.gimnasio.fit.config;
 
+import com.gimnasio.fit.service.TokenBlacklistService;
 import com.gimnasio.fit.utils.JwtUtil;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jws;
@@ -19,7 +20,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * Filtro que valida el access token en cada request.
+ * Filtro que valida el access token en cada request y verifica blacklist.
  */
 @Component
 @RequiredArgsConstructor
@@ -27,6 +28,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
     private final CustomUserDetailsService userDetailsService;
+    private final TokenBlacklistService tokenBlacklistService;
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request,
@@ -42,6 +44,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (token != null) {
             try {
+                // 🔐 VALIDACIÓN 1: Verificar si el token está en la blacklist
+                if (tokenBlacklistService.estaInvalidado(token)) {
+                    request.setAttribute("jwt_error", "Token invalidado (logout realizado)");
+                    filterChain.doFilter(request, response);
+                    return; // Detener procesamiento
+                }
+
+                // VALIDACIÓN 2: Parsear y verificar firma/expiración
                 Jws<Claims> jws = jwtUtil.parseToken(token);
                 String username = jws.getPayload().getSubject();
 
