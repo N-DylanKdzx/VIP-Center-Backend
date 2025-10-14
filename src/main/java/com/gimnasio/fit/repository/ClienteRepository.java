@@ -2,14 +2,16 @@ package com.gimnasio.fit.repository;
 
 import com.gimnasio.fit.entity.Cliente;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import jakarta.persistence.LockModeType;
 
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
-public interface ClienteRepository extends JpaRepository<Cliente, Integer> {
+public interface ClienteRepository extends JpaRepository<Cliente, Long> {
 
     /**
      * Busca cliente por teléfono (útil para registro/búsqueda rápida).
@@ -20,6 +22,14 @@ public interface ClienteRepository extends JpaRepository<Cliente, Integer> {
      * Busca cliente por código QR (para validación de acceso).
      */
     Optional<Cliente> findByQrAcceso(String qrAcceso);
+
+        /**
+         * Versión con bloqueo pesimista para flujos de registro de asistencia por QR.
+         * Evita condiciones de carrera cuando llegan dos peticiones simultáneas.
+         */
+        @Lock(LockModeType.PESSIMISTIC_WRITE)
+        @Query("SELECT c FROM Cliente c WHERE c.qrAcceso = :qr")
+        Optional<Cliente> findByQrAccesoForUpdate(@Param("qr") String qrAcceso);
 
     /**
      * Busca cliente por email.
@@ -95,4 +105,15 @@ public interface ClienteRepository extends JpaRepository<Cliente, Integer> {
             ORDER BY c.id
             """)
     List<Cliente> findAllWithRegistrador();
+
+    /**
+     * Cuenta clientes activos: con membresía válida (fecha >= hoy) y QR activo.
+     */
+    @Query("SELECT COUNT(c) FROM Cliente c WHERE c.fechaVencimiento >= :hoy AND c.qrActivo = true")
+    Integer countClientesActivos(@Param("hoy") LocalDate hoy);
+
+    /**
+     * Cuenta clientes cuya membresía vence en un rango de fechas.
+     */
+    Integer countByFechaVencimientoBetween(LocalDate inicio, LocalDate fin);
 }

@@ -8,9 +8,43 @@ Sistema completo de gestión para gimnasios que incluye:
 - 🔐 Autenticación y autorización con JWT (Access + Refresh Tokens)
 - 👥 Gestión de usuarios del sistema (empleados) con roles y permisos
 - 🏃 Gestión de clientes del gimnasio
-- 💳 Gestión de membresías y pagos
+- 💳 Gestión de membresías y pagos (MercadoPago + Yape)
 - 📱 Generación y validación de códigos QR para control de acceso
-- 📊 Historial de asistencias y reportes
+- 📧 Notificaciones por email (Gmail) y SMS (Twilio)
+- � Reembolsos y gestión de pagos
+- �📊 Historial de asistencias y reportes
+
+## 🎯 Estado del Proyecto
+
+✅ **Backend COMPLETO y FUNCIONANDO**
+- Servidor: `http://localhost:8080`
+- Base de datos: MySQL 8.0.42 (gym)
+- Usuario admin: `admin@gym.com` / `Admin123!`
+
+## 📚 Documentación para Frontend
+
+Si vas a desarrollar el frontend, consulta estos archivos:
+
+1. **[FRONTEND_QUICKSTART.md](FRONTEND_QUICKSTART.md)** ⚡
+   - Quick reference con lo esencial para empezar
+   - Ejemplos mínimos de cada endpoint
+
+2. **[FRONTEND_INTEGRATION.md](FRONTEND_INTEGRATION.md)** 📖
+   - Guía completa de integración
+   - Todos los endpoints documentados
+   - Ejemplos de autenticación y manejo de errores
+
+3. **[FRONTEND_EXAMPLES.html](FRONTEND_EXAMPLES.html)** 🧪
+   - Ejemplos funcionales listos para probar
+   - Abre en navegador y prueba todas las funcionalidades
+
+4. **[YAPE_INTEGRATION_GUIDE.md](YAPE_INTEGRATION_GUIDE.md)** 💳
+   - Integración completa de pagos con Yape
+   - Testing con credenciales de prueba
+
+5. **[NOTIFICATIONS_REFUNDS_API.md](NOTIFICATIONS_REFUNDS_API.md)** 📧
+   - Sistema de notificaciones (email/SMS)
+   - API de reembolsos
 
 ## 🚀 Tecnologías
 

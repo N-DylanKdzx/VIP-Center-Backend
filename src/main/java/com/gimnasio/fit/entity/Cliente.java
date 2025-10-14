@@ -35,7 +35,7 @@ public class Cliente {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+    private Long id;
 
     @Column(length = 100, nullable = false)
     private String nombre;
@@ -77,6 +77,15 @@ public class Cliente {
      */
     @Column(name = "fecha_vencimiento")
     private LocalDate fechaVencimiento;
+
+    /**
+     * Membresía actual del cliente.
+     * - Se actualiza al confirmar un pago
+     * - NULL = sin membresía activa
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "membresia_id")
+    private Membresia membresiaActual;
 
     /**
      * Usuario del sistema que registró a este cliente.

@@ -15,17 +15,6 @@ import java.util.List;
 
 /**
  * API REST para gestión de clientes del gimnasio.
- * 
- * Endpoints disponibles:
- * - POST   /api/clientes              → Crear cliente
- * - GET    /api/clientes              → Listar todos
- * - GET    /api/clientes/{id}         → Buscar por ID
- * - PUT    /api/clientes/{id}         → Actualizar cliente
- * - DELETE /api/clientes/{id}         → Eliminar cliente
- * - GET    /api/clientes/buscar       → Buscar por criterios
- * - GET    /api/clientes/telefono/{telefono} → Buscar por teléfono
- * - GET    /api/clientes/qr/{qr}      → Buscar por QR
- * - GET    /api/clientes/filtro/{tipo} → Listar por estado (activos, vencidos, sin-membresia)
  */
 @RestController
 @RequestMapping("/api/clientes")
@@ -43,11 +32,10 @@ public class ClienteController {
     public ResponseEntity<ClienteResponse> crear(
             @Valid @RequestBody CrearClienteRequest request,
             Authentication authentication) {
-        
-        // Obtener ID del usuario autenticado (quien registra al cliente)
-        // Por ahora pasamos null, luego implementaremos la lógica completa
-        Integer registradoPorId = null; // TODO: Obtener del usuario autenticado
-        
+
+        // En el futuro: obtener ID real del usuario autenticado
+        Long registradoPorId = null; // 🔹 cambiado de Integer a Long
+
         ClienteResponse response = clienteService.crear(request, registradoPorId);
         return ResponseEntity
                 .created(URI.create("/api/clientes/" + response.getId()))
@@ -70,7 +58,7 @@ public class ClienteController {
      * Busca un cliente por ID.
      */
     @GetMapping("/{id}")
-    public ResponseEntity<ClienteResponse> buscarPorId(@PathVariable Integer id) {
+    public ResponseEntity<ClienteResponse> buscarPorId(@PathVariable Long id) { // 🔹 cambiado a Long
         ClienteResponse response = clienteService.buscarPorId(id);
         return ResponseEntity.ok(response);
     }
@@ -80,7 +68,7 @@ public class ClienteController {
      */
     @PutMapping("/{id}")
     public ResponseEntity<ClienteResponse> actualizar(
-            @PathVariable Integer id,
+            @PathVariable Long id, // 🔹 cambiado a Long
             @Valid @RequestBody ActualizarClienteRequest request) {
         ClienteResponse response = clienteService.actualizar(id, request);
         return ResponseEntity.ok(response);
@@ -90,14 +78,13 @@ public class ClienteController {
      * Elimina un cliente.
      */
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> eliminar(@PathVariable Integer id) {
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) { // 🔹 cambiado a Long
         clienteService.eliminar(id);
         return ResponseEntity.noContent().build();
     }
 
     /**
-     * Busca clientes por nombre o apellido (búsqueda parcial).
-     * Ejemplo: /api/clientes/buscar?termino=juan
+     * Busca clientes por nombre o apellido.
      */
     @GetMapping("/buscar")
     public ResponseEntity<List<ClienteResponse>> buscarPorNombre(
@@ -128,20 +115,13 @@ public class ClienteController {
     }
 
     /**
-     * Lista clientes por estado.
-     * Tipos: activos, vencidos, sin-membresia, proximos-vencer
-     * 
-     * Ejemplos:
-     * - GET /api/clientes/filtro/activos
-     * - GET /api/clientes/filtro/vencidos
-     * - GET /api/clientes/filtro/sin-membresia
-     * - GET /api/clientes/filtro/proximos-vencer?dias=7
+     * Lista clientes por estado (activos, vencidos, etc.)
      */
     @GetMapping("/filtro/{tipo}")
     public ResponseEntity<List<ClienteResponse>> listarPorFiltro(
             @PathVariable String tipo,
             @RequestParam(required = false, defaultValue = "7") int dias) {
-        
+
         List<ClienteResponse> clientes = switch (tipo.toLowerCase()) {
             case "activos" -> clienteService.listarActivos();
             case "vencidos" -> clienteService.listarVencidos();
@@ -155,5 +135,28 @@ public class ClienteController {
             return ResponseEntity.noContent().build();
         }
         return ResponseEntity.ok(clientes);
+    }
+
+    /**
+     * Regenera el código QR de acceso de un cliente.
+     * Útil cuando el cliente pierde o reporta robo de su tarjeta/credencial.
+     */
+    @PostMapping("/{id}/regenerar-qr")
+    public ResponseEntity<ClienteResponse> regenerarQr(@PathVariable Long id) {
+        ClienteResponse response = clienteService.regenerarQr(id);
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Corrige todos los clientes que no tienen QR de acceso generándoles uno automáticamente.
+     * 🔧 Endpoint de mantenimiento - Solo debe usarse en casos especiales.
+     */
+    @PostMapping("/corregir-qr")
+    public ResponseEntity<String> corregirClientesSinQr() {
+        int corregidos = clienteService.corregirClientesSinQr();
+        if (corregidos == 0) {
+            return ResponseEntity.ok("✅ Todos los clientes ya tienen QR de acceso generado");
+        }
+        return ResponseEntity.ok(String.format("✅ Se corrigieron %d clientes sin QR", corregidos));
     }
 }

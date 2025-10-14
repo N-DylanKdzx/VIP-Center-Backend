@@ -10,7 +10,7 @@
 -- Los CLIENTES no están aquí
 
 CREATE TABLE usuarios (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     
     -- Credenciales
     email VARCHAR(100) NOT NULL UNIQUE COMMENT 'Email único para login',
@@ -25,7 +25,7 @@ CREATE TABLE usuarios (
     activo BOOLEAN DEFAULT TRUE COMMENT 'false = cuenta desactivada',
     
     -- Auditoría
-    creado_por INT NULL COMMENT 'Usuario que creó esta cuenta',
+    creado_por BIGINT NULL COMMENT 'Usuario que creó esta cuenta',
     fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     ultimo_acceso TIMESTAMP NULL COMMENT 'Última vez que hizo login',
     
@@ -48,14 +48,14 @@ COMMENT='Usuarios del sistema (empleados y admin)';
 -- Roles del sistema (admin, recepcionista, etc.)
 
 CREATE TABLE roles (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     
     nombre VARCHAR(50) NOT NULL UNIQUE COMMENT 'Nombre único del rol (ej: admin)',
     descripcion TEXT NULL,
     activo BOOLEAN DEFAULT TRUE,
     
     -- Auditoría
-    creado_por INT NULL,
+    creado_por BIGINT NULL,
     fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     
     INDEX idx_nombre (nombre),
@@ -75,7 +75,7 @@ COMMENT='Roles del sistema';
 -- Permisos granulares del sistema
 
 CREATE TABLE permisos (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     
     codigo VARCHAR(50) NOT NULL UNIQUE COMMENT 'Llave lógica única (ej: clientes.crear)',
     modulo VARCHAR(50) NOT NULL COMMENT 'Módulo al que pertenece (ej: clientes)',
@@ -96,13 +96,13 @@ COMMENT='Permisos granulares del sistema';
 -- Relación muchos a muchos: Usuario <-> Rol
 
 CREATE TABLE usuario_roles (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     
-    usuario_id INT NOT NULL,
-    rol_id INT NOT NULL,
+    usuario_id BIGINT NOT NULL,
+    rol_id BIGINT NOT NULL,
     
     -- Auditoría
-    asignado_por INT NULL COMMENT 'Usuario que hizo la asignación',
+    asignado_por BIGINT NULL COMMENT 'Usuario que hizo la asignación',
     fecha_asignacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     
     -- Índice único: un usuario no puede tener el mismo rol 2 veces
@@ -132,13 +132,13 @@ COMMENT='Asignación de roles a usuarios';
 -- Relación muchos a muchos: Rol <-> Permiso
 
 CREATE TABLE rol_permisos (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     
-    rol_id INT NOT NULL,
-    permiso_id INT NOT NULL,
+    rol_id BIGINT NOT NULL,
+    permiso_id BIGINT NOT NULL,
     
     -- Auditoría
-    asignado_por INT NULL,
+    asignado_por BIGINT NULL,
     fecha_asignacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     
     -- Índice único: un rol no puede tener el mismo permiso 2 veces

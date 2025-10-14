@@ -21,21 +21,37 @@ public class CustomUserDetailsService implements UserDetailsService {
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         Usuario u = usuarioRepository.fetchWithRolesAndPermisos(username)
-                .orElseThrow(() -> new UsernameNotFoundException("No existe usuario: " + username));
+                .orElseThrow(() -> new UsernameNotFoundException("❌ No existe usuario con email: " + username));
 
         Set<GrantedAuthority> authorities = new HashSet<>();
+
+        System.out.println("========== LOGIN DETECTADO ==========");
+        System.out.println("👤 Usuario: " + u.getEmail());
+        System.out.println("🟢 Activo: " + u.getActivo());
+        System.out.println("🔐 Roles asignados:");
 
         // Roles
         u.getUsuarioRoles().forEach(ur -> {
             Rol rol = ur.getRol();
-            authorities.add(new SimpleGrantedAuthority("ROLE_" + rol.getNombre().toUpperCase()));
-            // Permisos asociados al rol
-            rol.getRolPermisos().forEach(rp -> {
-                if (rp.getPermiso() != null) {
-                    authorities.add(new SimpleGrantedAuthority(rp.getPermiso().getCodigo()));
-                }
-            });
+            String roleName = "ROLE_" + rol.getNombre().toUpperCase();
+            authorities.add(new SimpleGrantedAuthority(roleName));
+            System.out.println("   🧩 Rol detectado: " + roleName);
+
+            // Permisos asociados
+            if (rol.getRolPermisos() != null && !rol.getRolPermisos().isEmpty()) {
+                System.out.println("   ├─ Permisos del rol '" + rol.getNombre() + "':");
+                rol.getRolPermisos().forEach(rp -> {
+                    if (rp.getPermiso() != null) {
+                        String code = rp.getPermiso().getCodigo();
+                        authorities.add(new SimpleGrantedAuthority(code));
+                        System.out.println("   │   • " + code);
+                    }
+                });
+                System.out.println("   └───────────────────────────────");
+            }
         });
+
+        System.out.println("====================================\n");
 
         return User.builder()
                 .username(u.getEmail())

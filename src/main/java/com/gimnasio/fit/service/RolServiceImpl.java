@@ -137,7 +137,7 @@ public class RolServiceImpl {
         List<PermisoResponse> permisosResponse = rol.getPermisos().stream()
                 .map(p -> new PermisoResponse(
                     p.getId(),
-                    p.getNombre(),
+                    p.getCodigo(), // Usamos codigo en lugar de nombre
                     p.getDescripcion(),
                     p.getModulo()
                 ))

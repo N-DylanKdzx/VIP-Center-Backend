@@ -3,11 +3,12 @@ package com.gimnasio.fit.controller;
 import com.gimnasio.fit.dto.*;
 import com.gimnasio.fit.entity.Usuario;
 import com.gimnasio.fit.repository.UsuarioRepository;
+import com.gimnasio.fit.service.HistorialAccesoService;
 import com.gimnasio.fit.service.LoginAttemptService;
 import com.gimnasio.fit.service.TokenBlacklistService;
 import com.gimnasio.fit.utils.JwtUtil;
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jws;
+import jakarta.servlet.http.HttpServletRequest;
+import io.jsonwebtoken.JwtException;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -23,6 +24,15 @@ import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 
+/**
+ * Controlador de autenticación y gestión de sesión.
+ * Incluye:
+ *  - Login
+ *  - Refresh de tokens
+ *  - Logout (blacklist)
+ *  - Gestión de contraseñas
+ *  - Perfil de usuario autenticado
+ */
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
@@ -35,75 +45,63 @@ public class AuthController {
     private final LoginAttemptService loginAttemptService;
     private final TokenBlacklistService tokenBlacklistService;
     private final BCryptPasswordEncoder passwordEncoder;
+    private final HistorialAccesoService historialAccesoService;
 
+    // =====================================================
+    // 🔐 LOGIN
+    // =====================================================
     @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody AuthRequest request) {
-        // 1. Buscar usuario antes de autenticar (para validar bloqueo)
-        Usuario usuario = usuarioRepository.fetchWithRolesAndPermisos(request.getEmail())
-                .orElse(null);
+    public ResponseEntity<?> login(@Valid @RequestBody AuthRequest request, HttpServletRequest httpRequest) {
+        Usuario usuario = usuarioRepository.fetchWithRolesAndPermisos(request.getEmail()).orElse(null);
+        if (usuario == null)
+            return ResponseEntity.status(401).body(Map.of("error", "Credenciales inválidas"));
 
-        if (usuario == null) {
-            return ResponseEntity.status(401)
-                    .body(Map.of("error", "Credenciales inválidas"));
-        }
-
-        // 2. Verificar si está bloqueado
+        // Validar bloqueo
         if (loginAttemptService.estaBloqueado(usuario)) {
-            long minutosRestantes = loginAttemptService.minutosRestantesBloqueo(usuario);
-            return ResponseEntity.status(403)
-                    .body(Map.of(
-                            "error", "Cuenta bloqueada por múltiples intentos fallidos",
-                            "minutosRestantes", minutosRestantes,
-                            "mensaje", "Contacte al administrador o intente en " + minutosRestantes + " minutos"
-                    ));
+            long minutos = loginAttemptService.minutosRestantesBloqueo(usuario);
+            return ResponseEntity.status(403).body(Map.of(
+                    "error", "Cuenta bloqueada por múltiples intentos fallidos",
+                    "minutosRestantes", minutos,
+                    "mensaje", "Intente nuevamente en " + minutos + " minutos"
+            ));
         }
 
-        // 3. Verificar si cuenta está desactivada
-        if (!usuario.getActivo()) {
-            return ResponseEntity.status(403)
-                    .body(Map.of("error", "Cuenta desactivada. Contacte al administrador"));
-        }
+        if (!usuario.getActivo())
+            return ResponseEntity.status(403).body(Map.of("error", "Cuenta desactivada. Contacte al administrador."));
 
-        // 4. Intentar autenticar
         try {
-            Authentication authentication = authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(
-                            request.getEmail(),
-                            request.getPassword()
-                    )
-            );
+            // Autenticar credenciales
+            Authentication auth = authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword()));
+            SecurityContextHolder.getContext().setAuthentication(auth);
 
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-
-            // 5. Login exitoso: resetear intentos fallidos
+            // Reset intentos fallidos y actualizar último acceso
             loginAttemptService.resetearIntentos(usuario);
-
-            // 6. Actualizar último acceso
             usuario.setUltimoAcceso(Instant.now());
             usuarioRepository.save(usuario);
+            
+            // Registrar login exitoso en historial
+            String ip = obtenerIpCliente(httpRequest);
+            String userAgent = httpRequest.getHeader("User-Agent");
+            historialAccesoService.registrarLoginExitoso(usuario.getId(), usuario.getEmail(), ip, userAgent);
 
-            // 7. Obtener roles y permisos
+            // Roles y permisos
             Set<String> roles = usuario.getUsuarioRoles().stream()
-                    .map(ur -> ur.getRol().getNombre())
-                    .collect(Collectors.toSet());
-
+                    .map(ur -> ur.getRol().getNombre()).collect(Collectors.toSet());
             Set<String> permisos = usuario.getUsuarioRoles().stream()
                     .flatMap(ur -> ur.getRol().getRolPermisos().stream())
-                    .map(rp -> rp.getPermiso().getCodigo())
-                    .collect(Collectors.toSet());
+                    .map(rp -> rp.getPermiso().getCodigo()).collect(Collectors.toSet());
 
-            // 8. Generar tokens JWT
-            Map<String,Object> claims = new HashMap<>();
-            claims.put("roles", roles);
-            claims.put("permisos", permisos);
+            Map<String, Object> claims = Map.of("roles", roles, "permisos", permisos);
 
-            String accessToken = jwtUtil.generateAccessToken(usuario.getEmail(), claims);
-            String refreshToken = jwtUtil.generateRefreshToken(usuario.getEmail());
+            // Generar tokens
+            String access = jwtUtil.generateAccessToken(usuario.getEmail(), claims);
+            String refresh = jwtUtil.generateRefreshToken(usuario.getEmail());
 
-            // 9. Construir respuesta
+            // Respuesta
             AuthResponse resp = AuthResponse.builder()
-                    .accessToken(accessToken)
-                    .refreshToken(refreshToken)
+                    .accessToken(access)
+                    .refreshToken(refresh)
                     .tokenType("Bearer")
                     .expiresIn(3600L)
                     .userId(usuario.getId())
@@ -113,49 +111,63 @@ public class AuthController {
                     .telefono(usuario.getTelefono())
                     .roles(roles)
                     .permisos(permisos)
-                    .debeCambiarPassword(usuario.getDebeCambiarPassword()) // 🔐 Flag crítico
+                    .debeCambiarPassword(usuario.getDebeCambiarPassword())
                     .build();
 
             return ResponseEntity.ok(resp);
 
         } catch (BadCredentialsException e) {
-            // Login fallido: registrar intento
             loginAttemptService.registrarIntentoFallido(request.getEmail());
-            return ResponseEntity.status(401)
-                    .body(Map.of("error", "Credenciales inválidas"));
-        } catch (DisabledException e) {
-            return ResponseEntity.status(403)
-                    .body(Map.of("error", "Cuenta desactivada"));
+            // Registrar intento fallido en historial
+            String ip = obtenerIpCliente(httpRequest);
+            String userAgent = httpRequest.getHeader("User-Agent");
+            historialAccesoService.registrarLoginFallido(request.getEmail(), ip, userAgent, "Credenciales incorrectas");
+            return ResponseEntity.status(401).body(Map.of("error", "Credenciales inválidas"));
         } catch (LockedException e) {
-            return ResponseEntity.status(403)
-                    .body(Map.of("error", "Cuenta bloqueada"));
+            return ResponseEntity.status(403).body(Map.of("error", "Cuenta bloqueada"));
+        } catch (DisabledException e) {
+            return ResponseEntity.status(403).body(Map.of("error", "Cuenta desactivada"));
         }
     }
 
+    // =====================================================
+    // ♻️ REFRESH TOKEN
+    // =====================================================
     @PostMapping("/refresh")
-    public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody RefreshRequest req) {
+    public ResponseEntity<?> refresh(@Valid @RequestBody RefreshRequest req) {
         try {
             var jws = jwtUtil.parseToken(req.getRefreshToken());
+
             if (!jwtUtil.isRefreshToken(jws)) {
-                return ResponseEntity.badRequest().build();
+                return ResponseEntity.badRequest().body(Map.of(
+                        "error", "invalid_token",
+                        "message", "El token proporcionado no es un refresh token válido."
+                ));
             }
+
+            // Validar expiración manual
+            Date expiration = jws.getPayload().getExpiration();
+            if (expiration.before(new Date())) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                        "error", "session_expired",
+                        "message", "Tu sesión ha expirado. Por favor, inicia sesión nuevamente."
+                ));
+            }
+
             String email = jws.getPayload().getSubject();
-            Usuario usuario = usuarioRepository.fetchWithRolesAndPermisos(email).orElseThrow();
+            Usuario usuario = usuarioRepository.fetchWithRolesAndPermisos(email)
+                    .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
 
             Set<String> roles = usuario.getUsuarioRoles().stream()
                     .map(ur -> ur.getRol().getNombre()).collect(Collectors.toSet());
-
             Set<String> permisos = usuario.getUsuarioRoles().stream()
                     .flatMap(ur -> ur.getRol().getRolPermisos().stream())
-                    .map(rp -> rp.getPermiso().getCodigo())
-                    .collect(Collectors.toSet());
+                    .map(rp -> rp.getPermiso().getCodigo()).collect(Collectors.toSet());
 
-            Map<String,Object> claims = new HashMap<>();
-            claims.put("roles", roles);
-            claims.put("permisos", permisos);
+            Map<String, Object> claims = Map.of("roles", roles, "permisos", permisos);
 
             String newAccess = jwtUtil.generateAccessToken(email, claims);
-            String newRefresh = jwtUtil.generateRefreshToken(email); // Puedes rotarlo o mantener el mismo
+            String newRefresh = jwtUtil.generateRefreshToken(email);
 
             AuthResponse resp = AuthResponse.builder()
                     .accessToken(newAccess)
@@ -170,288 +182,261 @@ public class AuthController {
                     .roles(roles)
                     .permisos(permisos)
                     .build();
+
             return ResponseEntity.ok(resp);
+
+        } catch (JwtException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                    "error", "invalid_token",
+                    "message", "El refresh token no es válido o fue manipulado."
+            ));
         } catch (Exception e) {
-            return ResponseEntity.status(401).build();
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                    "error", "refresh_failed",
+                    "message", "No se pudo refrescar la sesión. Intente iniciar sesión nuevamente."
+            ));
         }
     }
 
+    // =====================================================
+    // 👤 PERFIL (USUARIO ACTUAL)
+    // =====================================================
     @GetMapping("/me")
     public ResponseEntity<?> me() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud)) {
+        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud))
             return ResponseEntity.status(401).build();
-        }
+
         Usuario u = usuarioRepository.fetchWithRolesAndPermisos(ud.getUsername()).orElseThrow();
-        Map<String,Object> body = new HashMap<>();
+
+        Map<String, Object> body = new LinkedHashMap<>();
         body.put("id", u.getId());
         body.put("email", u.getEmail());
         body.put("nombre", u.getNombre());
         body.put("apellido", u.getApellido());
         body.put("debeCambiarPassword", u.getDebeCambiarPassword());
-        body.put("roles", u.getUsuarioRoles().stream().map(ur -> ur.getRol().getNombre()).collect(Collectors.toSet()));
+        body.put("roles", u.getUsuarioRoles().stream().map(ur -> ur.getRol().getNombre()).toList());
         body.put("permisos", u.getUsuarioRoles().stream()
                 .flatMap(ur -> ur.getRol().getRolPermisos().stream())
-                .map(rp -> rp.getPermiso().getCodigo()).collect(Collectors.toSet()));
+                .map(rp -> rp.getPermiso().getCodigo()).toList());
+
         return ResponseEntity.ok(body);
     }
 
-    /**
-     * Endpoint para cambio obligatorio de contraseña (primer login).
-     * El usuario DEBE estar autenticado con token temporal.
-     */
+    // =====================================================
+    // 🔑 CONTRASEÑAS (CAMBIO / ACTUALIZACIÓN)
+    // =====================================================
     @PostMapping("/change-password")
-    public ResponseEntity<?> cambiarPassword(@Valid @RequestBody CambiarPasswordRequest request) {
+    public ResponseEntity<?> cambiarPassword(@Valid @RequestBody CambiarPasswordRequest request, HttpServletRequest httpRequest) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud)) {
-            return ResponseEntity.status(401)
-                    .body(Map.of("error", "No autenticado"));
-        }
+        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud))
+            return ResponseEntity.status(401).body(Map.of("error", "No autenticado"));
 
-        // Validar que ambas contraseñas coincidan
-        if (!request.getNuevaPassword().equals(request.getConfirmarPassword())) {
-            return ResponseEntity.status(400)
-                    .body(Map.of("error", "Las contraseñas no coinciden"));
-        }
+        if (!request.getNuevaPassword().equals(request.getConfirmarPassword()))
+            return ResponseEntity.badRequest().body(Map.of("error", "Las contraseñas no coinciden"));
 
         Usuario usuario = usuarioRepository.findByEmail(ud.getUsername()).orElseThrow();
+        if (!usuario.getDebeCambiarPassword())
+            return ResponseEntity.badRequest().body(Map.of("error", "No es necesario cambiar la contraseña"));
 
-        // Validar que efectivamente deba cambiar password
-        if (!usuario.getDebeCambiarPassword()) {
-            return ResponseEntity.status(400)
-                    .body(Map.of("error", "No es necesario cambiar la contraseña"));
-        }
-
-        // Actualizar contraseña
         usuario.setPasswordHash(passwordEncoder.encode(request.getNuevaPassword()));
         usuario.setDebeCambiarPassword(false);
         usuarioRepository.save(usuario);
+        
+        // Registrar cambio de contraseña en historial
+        String ip = obtenerIpCliente(httpRequest);
+        String userAgent = httpRequest.getHeader("User-Agent");
+        historialAccesoService.registrarCambioPassword(usuario.getId(), usuario.getEmail(), ip, userAgent);
 
-        return ResponseEntity.ok(Map.of(
-                "mensaje", "Contraseña actualizada exitosamente",
-                "debeCambiarPassword", false
-        ));
+        return ResponseEntity.ok(Map.of("mensaje", "Contraseña actualizada exitosamente"));
     }
 
-    /**
-     * Endpoint para que usuario autenticado actualice su contraseña.
-     * Requiere contraseña actual para validación.
-     */
     @PostMapping("/update-password")
-    public ResponseEntity<?> actualizarPassword(@Valid @RequestBody ActualizarPasswordRequest request) {
+    public ResponseEntity<?> actualizarPassword(@Valid @RequestBody ActualizarPasswordRequest request, HttpServletRequest httpRequest) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud)) {
-            return ResponseEntity.status(401)
-                    .body(Map.of("error", "No autenticado"));
-        }
+        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud))
+            return ResponseEntity.status(401).body(Map.of("error", "No autenticado"));
 
-        // Validar coincidencia de nuevas contraseñas
-        if (!request.getNuevaPassword().equals(request.getConfirmarPassword())) {
-            return ResponseEntity.status(400)
-                    .body(Map.of("error", "Las contraseñas nuevas no coinciden"));
-        }
+        if (!request.getNuevaPassword().equals(request.getConfirmarPassword()))
+            return ResponseEntity.badRequest().body(Map.of("error", "Las contraseñas nuevas no coinciden"));
 
         Usuario usuario = usuarioRepository.findByEmail(ud.getUsername()).orElseThrow();
+        if (!passwordEncoder.matches(request.getPasswordActual(), usuario.getPasswordHash()))
+            return ResponseEntity.badRequest().body(Map.of("error", "Contraseña actual incorrecta"));
+        if (passwordEncoder.matches(request.getNuevaPassword(), usuario.getPasswordHash()))
+            return ResponseEntity.badRequest().body(Map.of("error", "La nueva contraseña debe ser diferente a la actual"));
 
-        // Validar contraseña actual
-        if (!passwordEncoder.matches(request.getPasswordActual(), usuario.getPasswordHash())) {
-            return ResponseEntity.status(400)
-                    .body(Map.of("error", "Contraseña actual incorrecta"));
-        }
-
-        // Validar que nueva contraseña sea diferente
-        if (passwordEncoder.matches(request.getNuevaPassword(), usuario.getPasswordHash())) {
-            return ResponseEntity.status(400)
-                    .body(Map.of("error", "La nueva contraseña debe ser diferente a la actual"));
-        }
-
-        // Actualizar contraseña
         usuario.setPasswordHash(passwordEncoder.encode(request.getNuevaPassword()));
         usuarioRepository.save(usuario);
-
-        // TODO: Opcionalmente invalidar tokens existentes
-        // tokenBlacklistService.invalidarTodosLosTokensDeUsuario(usuario, "cambio_password");
-
-        return ResponseEntity.ok(Map.of(
-                "mensaje", "Contraseña actualizada exitosamente"
-        ));
+        
+        // Registrar cambio de contraseña en historial
+        String ip = obtenerIpCliente(httpRequest);
+        String userAgent = httpRequest.getHeader("User-Agent");
+        historialAccesoService.registrarCambioPassword(usuario.getId(), usuario.getEmail(), ip, userAgent);
+        
+        return ResponseEntity.ok(Map.of("mensaje", "Contraseña actualizada exitosamente"));
     }
 
-    /**
-     * Endpoint para cerrar sesión (logout).
-     * Invalida el token actual agregándolo a la blacklist.
-     */
+    // =====================================================
+    // 🚪 LOGOUT
+    // =====================================================
     @PostMapping("/logout")
-    public ResponseEntity<LogoutResponse> logout(@RequestHeader("Authorization") String authHeader) {
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return ResponseEntity.status(400)
-                    .body(null);
-        }
+    public ResponseEntity<LogoutResponse> logout(@RequestHeader("Authorization") String authHeader, HttpServletRequest httpRequest) {
+        if (authHeader == null || !authHeader.startsWith("Bearer "))
+            return ResponseEntity.badRequest().body(null);
 
         String token = authHeader.substring(7);
 
         try {
-            // Parsear token para obtener información
             var jws = jwtUtil.parseToken(token);
             String email = jws.getPayload().getSubject();
-            Instant expiracion = jws.getPayload().getExpiration().toInstant();
-
+            Instant exp = jws.getPayload().getExpiration().toInstant();
             Usuario usuario = usuarioRepository.findByEmail(email).orElse(null);
 
-            // Invalidar token
-            tokenBlacklistService.invalidarToken(token, expiracion, "logout", usuario);
-
+            tokenBlacklistService.invalidarToken(token, exp, "logout", usuario);
+            
+            // Registrar logout en historial
+            if (usuario != null) {
+                String ip = obtenerIpCliente(httpRequest);
+                String userAgent = httpRequest.getHeader("User-Agent");
+                historialAccesoService.registrarLogout(usuario.getId(), usuario.getEmail(), ip, userAgent);
+            }
+            
             return ResponseEntity.ok(LogoutResponse.success());
-
         } catch (Exception e) {
-            // Token inválido o expirado (ya no se puede usar de todos modos)
             return ResponseEntity.ok(LogoutResponse.success());
         }
     }
 
-    // ==================== ENDPOINTS TEMPORALES PARA PERFIL (EPIC 2.5) ====================
-
-    /**
-     * Endpoint temporal para obtener perfil del usuario autenticado.
-     * Usado por frontend /api/usuarios/me
-     */
+    // =====================================================
+    // 👤 PERFIL TEMPORAL (EPIC 2.5)
+    // =====================================================
     @GetMapping("/usuarios/me")
     public ResponseEntity<?> obtenerMiPerfil() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud)) {
-            return ResponseEntity.status(401)
-                    .body(Map.of("error", "No autenticado"));
-        }
+        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud))
+            return ResponseEntity.status(401).body(Map.of("error", "No autenticado"));
 
         Usuario usuario = usuarioRepository.fetchWithRolesAndPermisos(ud.getUsername())
                 .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
 
-        // Construir respuesta compatible con UsuarioResponse
-        Map<String, Object> response = new HashMap<>();
-        response.put("id", usuario.getId());
-        response.put("email", usuario.getEmail());
-        response.put("nombre", usuario.getNombre());
-        response.put("apellido", usuario.getApellido());
-        response.put("telefono", usuario.getTelefono());
-        response.put("activo", usuario.getActivo());
-        response.put("debeCambiarPassword", usuario.getDebeCambiarPassword());
-        response.put("fechaCreacion", usuario.getFechaCreacion());
-        
-        // Obtener nombres de roles
-        Set<String> roles = usuario.getUsuarioRoles().stream()
-                .map(ur -> ur.getRol().getNombre())
-                .collect(Collectors.toSet());
-        response.put("roles", new ArrayList<>(roles));
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("id", usuario.getId());
+        resp.put("email", usuario.getEmail());
+        resp.put("nombre", usuario.getNombre());
+        resp.put("apellido", usuario.getApellido());
+        resp.put("telefono", usuario.getTelefono());
+        resp.put("activo", usuario.getActivo());
+        resp.put("debeCambiarPassword", usuario.getDebeCambiarPassword());
+        resp.put("fechaCreacion", usuario.getFechaCreacion());
+        resp.put("roles", usuario.getUsuarioRoles().stream()
+                .map(ur -> ur.getRol().getNombre()).toList());
 
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(resp);
     }
 
-    /**
-     * Endpoint temporal para actualizar perfil del usuario autenticado.
-     * Usado por frontend PUT /api/usuarios/me
-     */
     @PutMapping("/usuarios/me")
-    public ResponseEntity<?> actualizarMiPerfil(@Valid @RequestBody ActualizarPerfilRequest request) {
+    public ResponseEntity<?> actualizarMiPerfil(@Valid @RequestBody ActualizarPerfilRequest req) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud)) {
-            return ResponseEntity.status(401)
-                    .body(Map.of("error", "No autenticado"));
-        }
+        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud))
+            return ResponseEntity.status(401).body(Map.of("error", "No autenticado"));
 
         Usuario usuario = usuarioRepository.findByEmail(ud.getUsername())
                 .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
 
-        // Actualizar campos si están presentes
-        if (request.getNombre() != null && !request.getNombre().isBlank()) {
-            // Como tenemos nombre y apellido separados, usamos el nombre completo en "nombre"
-            usuario.setNombre(request.getNombre());
-        }
-
-        if (request.getEmail() != null && !request.getEmail().isBlank()) {
-            // Validar que el nuevo email no exista
-            usuarioRepository.findByEmail(request.getEmail()).ifPresent(u -> {
-                if (!u.getId().equals(usuario.getId())) {
+        if (req.getNombre() != null && !req.getNombre().isBlank()) usuario.setNombre(req.getNombre());
+        if (req.getEmail() != null && !req.getEmail().isBlank()) {
+            usuarioRepository.findByEmail(req.getEmail()).ifPresent(u -> {
+                if (!u.getId().equals(usuario.getId()))
                     throw new RuntimeException("El email ya está en uso");
-                }
             });
-            usuario.setEmail(request.getEmail());
+            usuario.setEmail(req.getEmail());
         }
-
-        if (request.getTelefono() != null) {
-            usuario.setTelefono(request.getTelefono());
-        }
+        if (req.getTelefono() != null) usuario.setTelefono(req.getTelefono());
 
         usuarioRepository.save(usuario);
 
-        // Retornar respuesta actualizada
-        Map<String, Object> response = new HashMap<>();
-        response.put("id", usuario.getId());
-        response.put("email", usuario.getEmail());
-        response.put("nombre", usuario.getNombre());
-        response.put("apellido", usuario.getApellido());
-        response.put("telefono", usuario.getTelefono());
-        response.put("activo", usuario.getActivo());
-        response.put("debeCambiarPassword", usuario.getDebeCambiarPassword());
-        response.put("fechaCreacion", usuario.getFechaCreacion());
+        Map<String, Object> resp = Map.of(
+                "id", usuario.getId(),
+                "email", usuario.getEmail(),
+                "nombre", usuario.getNombre(),
+                "apellido", usuario.getApellido(),
+                "telefono", usuario.getTelefono(),
+                "activo", usuario.getActivo(),
+                "debeCambiarPassword", usuario.getDebeCambiarPassword(),
+                "fechaCreacion", usuario.getFechaCreacion()
+        );
 
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(resp);
     }
 
-    /**
-     * Endpoint temporal para cambiar contraseña desde perfil.
-     * Usado por frontend POST /api/usuarios/me/cambiar-password
-     */
     @PostMapping("/usuarios/me/cambiar-password")
-    public ResponseEntity<?> cambiarMiPasswordPerfil(@Valid @RequestBody CambiarPasswordPerfilRequest request) {
+    public ResponseEntity<?> cambiarMiPasswordPerfil(@Valid @RequestBody CambiarPasswordPerfilRequest req) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud)) {
-            return ResponseEntity.status(401)
-                    .body(Map.of("error", "No autenticado"));
-        }
+        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud))
+            return ResponseEntity.status(401).body(Map.of("error", "No autenticado"));
 
-        // Validar que las contraseñas nuevas coincidan
-        if (!request.getPasswordNueva().equals(request.getConfirmarPassword())) {
-            return ResponseEntity.status(400)
-                    .body(Map.of("error", "Las contraseñas nuevas no coinciden"));
-        }
+        if (!req.getPasswordNueva().equals(req.getConfirmarPassword()))
+            return ResponseEntity.badRequest().body(Map.of("error", "Las contraseñas nuevas no coinciden"));
 
         Usuario usuario = usuarioRepository.findByEmail(ud.getUsername())
                 .orElseThrow(() -> new RuntimeException("Usuario no encontrado"));
 
-        // Validar contraseña actual
-        if (!passwordEncoder.matches(request.getPasswordActual(), usuario.getPasswordHash())) {
-            return ResponseEntity.status(400)
-                    .body(Map.of("error", "Contraseña actual incorrecta"));
-        }
+        if (!passwordEncoder.matches(req.getPasswordActual(), usuario.getPasswordHash()))
+            return ResponseEntity.badRequest().body(Map.of("error", "Contraseña actual incorrecta"));
+        if (passwordEncoder.matches(req.getPasswordNueva(), usuario.getPasswordHash()))
+            return ResponseEntity.badRequest().body(Map.of("error", "La nueva contraseña debe ser diferente a la actual"));
 
-        // Validar que la nueva contraseña sea diferente
-        if (passwordEncoder.matches(request.getPasswordNueva(), usuario.getPasswordHash())) {
-            return ResponseEntity.status(400)
-                    .body(Map.of("error", "La nueva contraseña debe ser diferente a la actual"));
-        }
-
-        // Actualizar contraseña
-        usuario.setPasswordHash(passwordEncoder.encode(request.getPasswordNueva()));
+        usuario.setPasswordHash(passwordEncoder.encode(req.getPasswordNueva()));
         usuario.setDebeCambiarPassword(false);
         usuarioRepository.save(usuario);
-
         return ResponseEntity.ok(Map.of("mensaje", "Contraseña actualizada correctamente"));
     }
 
-    /**
-     * Endpoint temporal para obtener historial de acceso.
-     * Usado por frontend GET /api/usuarios/me/historial
-     */
     @GetMapping("/usuarios/me/historial")
-    public ResponseEntity<?> obtenerMiHistorial() {
+    public ResponseEntity<?> obtenerMiHistorial(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null || !(auth.getPrincipal() instanceof UserDetails ud)) {
-            return ResponseEntity.status(401)
-                    .body(Map.of("error", "No autenticado"));
-        }
+        if (auth == null || !(auth.getPrincipal() instanceof UserDetails))
+            return ResponseEntity.status(401).body(Map.of("error", "No autenticado"));
 
-        // Por ahora retornamos lista vacía
-        // TODO: Implementar tabla historial_acceso cuando se complete EPIC 2.5
-        return ResponseEntity.ok(List.of());
+        UserDetails userDetails = (UserDetails) auth.getPrincipal();
+        return ResponseEntity.ok(historialAccesoService.obtenerHistorialPorUsername(
+            userDetails.getUsername(), page, size));
+    }
+    
+    // =====================================================
+    // 🛠️ MÉTODOS AUXILIARES
+    // =====================================================
+    
+    /**
+     * Obtiene la IP real del cliente considerando proxies y balanceadores
+     */
+    private String obtenerIpCliente(HttpServletRequest request) {
+        String ip = request.getHeader("X-Forwarded-For");
+        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getHeader("Proxy-Client-IP");
+        }
+        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getHeader("WL-Proxy-Client-IP");
+        }
+        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getHeader("HTTP_X_FORWARDED_FOR");
+        }
+        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getHeader("HTTP_CLIENT_IP");
+        }
+        if (ip == null || ip.isEmpty() || "unknown".equalsIgnoreCase(ip)) {
+            ip = request.getRemoteAddr();
+        }
+        
+        // Si hay múltiples IPs (proxies en cadena), tomar la primera
+        if (ip != null && ip.contains(",")) {
+            ip = ip.split(",")[0].trim();
+        }
+        
+        return ip;
     }
 }

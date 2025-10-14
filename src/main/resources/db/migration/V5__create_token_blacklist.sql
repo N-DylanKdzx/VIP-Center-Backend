@@ -4,7 +4,7 @@
 -- Sistema de blacklist para JWT tokens
 
 CREATE TABLE tokens_invalidos (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     
     -- Hash del token JWT (para no almacenar token completo)
     token_hash VARCHAR(64) NOT NULL UNIQUE COMMENT 'SHA-256 hash del token JWT',
@@ -15,7 +15,7 @@ CREATE TABLE tokens_invalidos (
     -- Auditoría
     fecha_invalidacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP COMMENT 'Cuándo se invalidó',
     motivo VARCHAR(100) NULL COMMENT 'Razón de invalidación (logout, cambio password, etc)',
-    usuario_id INT NULL COMMENT 'Usuario al que pertenecía el token',
+    usuario_id BIGINT NULL COMMENT 'Usuario al que pertenecía el token',
     
     -- Índices para búsquedas rápidas
     INDEX idx_token_hash (token_hash),

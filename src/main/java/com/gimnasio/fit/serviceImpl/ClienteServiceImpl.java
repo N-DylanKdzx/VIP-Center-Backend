@@ -4,8 +4,8 @@ import com.gimnasio.fit.dto.ActualizarClienteRequest;
 import com.gimnasio.fit.dto.ClienteResponse;
 import com.gimnasio.fit.dto.CrearClienteRequest;
 import com.gimnasio.fit.entity.Cliente;
-import com.gimnasio.fit.entity.Usuario;
 import com.gimnasio.fit.repository.ClienteRepository;
+import com.gimnasio.fit.repository.AsistenciaRepository;
 import com.gimnasio.fit.repository.UsuarioRepository;
 import com.gimnasio.fit.service.ClienteService;
 import jakarta.persistence.EntityNotFoundException;
@@ -22,33 +22,42 @@ import java.util.stream.Collectors;
 public class ClienteServiceImpl implements ClienteService {
 
     private final ClienteRepository clienteRepository;
+    private final AsistenciaRepository asistenciaRepository;
     private final UsuarioRepository usuarioRepository;
 
+    // =====================================================
+    // 🟢 CREAR CLIENTE
+    // =====================================================
     @Override
     @Transactional
-    public ClienteResponse crear(CrearClienteRequest request, Integer registradoPorId) {
-        // Validar que no exista otro cliente con la misma combinación
+    public ClienteResponse crear(CrearClienteRequest request, Long registradoPorId) {
+        // 🔧 Normalizar teléfono: eliminar código de país y caracteres no numéricos
+        String telefonoNormalizado = normalizarTelefono(request.getTelefono());
+        
+        // Validar duplicado
         if (clienteRepository.existsByNombreAndApellidoAndTelefono(
                 request.getNombre(),
                 request.getApellido(),
-                request.getTelefono())) {
-            throw new IllegalArgumentException(
-                    String.format("Ya existe un cliente con nombre '%s %s' y teléfono '%s'",
-                            request.getNombre(), request.getApellido(), request.getTelefono()));
+                telefonoNormalizado)) {
+            throw new IllegalArgumentException(String.format(
+                    "Ya existe un cliente con nombre '%s %s' y teléfono '%s'",
+                    request.getNombre(), request.getApellido(), telefonoNormalizado));
         }
 
         Cliente cliente = new Cliente();
         cliente.setNombre(request.getNombre());
         cliente.setApellido(request.getApellido());
-        cliente.setTelefono(request.getTelefono());
+        cliente.setTelefono(telefonoNormalizado);
         cliente.setEmail(request.getEmail());
         cliente.setDni(request.getDni());
         cliente.setNotas(request.getNotas());
-        cliente.setQrActivo(true); // Por defecto activo
-        // qrAcceso y fechaVencimiento quedan NULL hasta el primer pago
+        
+        // 🔑 GENERAR QR DE ACCESO AUTOMÁTICAMENTE
+        cliente.setQrAcceso(java.util.UUID.randomUUID().toString());
+        cliente.setQrActivo(true); // por defecto activo
 
         if (registradoPorId != null) {
-            usuarioRepository.findById(registradoPorId.longValue()) // ✅ Convertir Integer a Long
+            usuarioRepository.findById(registradoPorId)
                     .ifPresent(cliente::setRegistradoPor);
         }
 
@@ -56,49 +65,46 @@ public class ClienteServiceImpl implements ClienteService {
         return mapearAResponse(guardado);
     }
 
+    // =====================================================
+    // 🟡 ACTUALIZAR CLIENTE
+    // =====================================================
     @Override
     @Transactional
-    public ClienteResponse actualizar(Integer id, ActualizarClienteRequest request) {
+    public ClienteResponse actualizar(Long id, ActualizarClienteRequest request) {
         Cliente cliente = clienteRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Cliente no encontrado con ID: " + id));
 
-        // Actualizar solo campos no nulos
-        if (request.getNombre() != null) {
-            cliente.setNombre(request.getNombre());
-        }
-        if (request.getApellido() != null) {
-            cliente.setApellido(request.getApellido());
-        }
+        if (request.getNombre() != null) cliente.setNombre(request.getNombre());
+        if (request.getApellido() != null) cliente.setApellido(request.getApellido());
+
         if (request.getTelefono() != null) {
-            // Validar que no exista otro cliente con la nueva combinación
-            if (!request.getTelefono().equals(cliente.getTelefono())) {
-                if (clienteRepository.existsByNombreAndApellidoAndTelefono(
-                        cliente.getNombre(),
-                        cliente.getApellido(),
-                        request.getTelefono())) {
-                    throw new IllegalArgumentException(
-                            "Ya existe otro cliente con esa combinación de nombre y teléfono");
-                }
+            // 🔧 Normalizar teléfono: eliminar código de país y caracteres no numéricos
+            String telefonoNormalizado = normalizarTelefono(request.getTelefono());
+            
+            if (!telefonoNormalizado.equals(cliente.getTelefono()) &&
+                    clienteRepository.existsByNombreAndApellidoAndTelefono(
+                            cliente.getNombre(),
+                            cliente.getApellido(),
+                            telefonoNormalizado)) {
+                throw new IllegalArgumentException("Ya existe otro cliente con esa combinación de nombre y teléfono");
             }
-            cliente.setTelefono(request.getTelefono());
+            cliente.setTelefono(telefonoNormalizado);
         }
-        if (request.getEmail() != null) {
-            cliente.setEmail(request.getEmail());
-        }
-        if (request.getDni() != null) {
-            cliente.setDni(request.getDni());
-        }
-        if (request.getNotas() != null) {
-            cliente.setNotas(request.getNotas());
-        }
+
+        if (request.getEmail() != null) cliente.setEmail(request.getEmail());
+        if (request.getDni() != null) cliente.setDni(request.getDni());
+        if (request.getNotas() != null) cliente.setNotas(request.getNotas());
 
         Cliente actualizado = clienteRepository.save(cliente);
         return mapearAResponse(actualizado);
     }
 
+    // =====================================================
+    // 🔍 BÚSQUEDAS
+    // =====================================================
     @Override
     @Transactional(readOnly = true)
-    public ClienteResponse buscarPorId(Integer id) {
+    public ClienteResponse buscarPorId(Long id) {
         Cliente cliente = clienteRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Cliente no encontrado con ID: " + id));
         return mapearAResponse(cliente);
@@ -107,8 +113,10 @@ public class ClienteServiceImpl implements ClienteService {
     @Override
     @Transactional(readOnly = true)
     public ClienteResponse buscarPorTelefono(String telefono) {
-        Cliente cliente = clienteRepository.findByTelefono(telefono)
-                .orElseThrow(() -> new EntityNotFoundException("Cliente no encontrado con teléfono: " + telefono));
+        // 🔧 Normalizar teléfono antes de buscar
+        String telefonoNormalizado = normalizarTelefono(telefono);
+        Cliente cliente = clienteRepository.findByTelefono(telefonoNormalizado)
+                .orElseThrow(() -> new EntityNotFoundException("Cliente no encontrado con teléfono: " + telefonoNormalizado));
         return mapearAResponse(cliente);
     }
 
@@ -120,6 +128,9 @@ public class ClienteServiceImpl implements ClienteService {
         return mapearAResponse(cliente);
     }
 
+    // =====================================================
+    // 📋 LISTADOS
+    // =====================================================
     @Override
     @Transactional(readOnly = true)
     public List<ClienteResponse> buscarPorNombreOApellido(String termino) {
@@ -172,21 +183,107 @@ public class ClienteServiceImpl implements ClienteService {
                 .collect(Collectors.toList());
     }
 
+    // =====================================================
+    // 🔴 ELIMINAR CLIENTE
+    // =====================================================
     @Override
     @Transactional
-    public void eliminar(Integer id) {
+    public void eliminar(Long id) {
         if (!clienteRepository.existsById(id)) {
             throw new EntityNotFoundException("Cliente no encontrado con ID: " + id);
         }
         clienteRepository.deleteById(id);
     }
 
-    // ====================================
-    // Método auxiliar de mapeo
-    // ====================================
+    // =====================================================
+    // 🔄 REGENERAR QR DE ACCESO
+    // =====================================================
+    @Override
+    @Transactional
+    public ClienteResponse regenerarQr(Long id) {
+        Cliente cliente = clienteRepository.findById(id)
+                .orElseThrow(() -> new EntityNotFoundException("Cliente no encontrado con ID: " + id));
+        
+        // Generar nuevo UUID para el QR
+        String nuevoQr = java.util.UUID.randomUUID().toString();
+        cliente.setQrAcceso(nuevoQr);
+        cliente.setQrActivo(true);
+        
+        Cliente actualizado = clienteRepository.save(cliente);
+        return mapearAResponse(actualizado);
+    }
 
+    // =====================================================
+    // 🔧 CORREGIR CLIENTES SIN QR
+    // =====================================================
+    @Override
+    @Transactional
+    public int corregirClientesSinQr() {
+        List<Cliente> clientesSinQr = clienteRepository.findAll().stream()
+                .filter(c -> c.getQrAcceso() == null || c.getQrAcceso().isEmpty())
+                .toList();
+        
+        if (clientesSinQr.isEmpty()) {
+            return 0;
+        }
+        
+        // Generar QR para cada cliente que no lo tiene
+        clientesSinQr.forEach(cliente -> {
+            cliente.setQrAcceso(java.util.UUID.randomUUID().toString());
+            cliente.setQrActivo(true);
+        });
+        
+        clienteRepository.saveAll(clientesSinQr);
+        
+        return clientesSinQr.size();
+    }
+
+    // =====================================================
+    // � NORMALIZACIÓN DE TELÉFONO
+    // =====================================================
+    /**
+     * Normaliza el teléfono eliminando:
+     * - Código de país (+51, +1, etc.)
+     * - Espacios, guiones, paréntesis
+     * - Solo deja los dígitos
+     * 
+     * Ejemplos:
+     * - "+48884545" → "48884545"
+     * - "+51 999 888 777" → "999888777"
+     * - "(01) 234-5678" → "012345678"
+     */
+    private String normalizarTelefono(String telefono) {
+        if (telefono == null || telefono.isEmpty()) {
+            return telefono;
+        }
+        
+        // Eliminar todos los caracteres no numéricos
+        String soloDigitos = telefono.replaceAll("[^0-9]", "");
+        
+        // Si empieza con código de país común (51, 1, 52, 34, etc.)
+        // y tiene más de 9 dígitos, eliminar el código
+        if (soloDigitos.length() > 9) {
+            // Códigos de país comunes de 1-3 dígitos
+            // Perú: 51, USA: 1, México: 52, España: 34, Colombia: 57, etc.
+            if (soloDigitos.startsWith("51")) {
+                soloDigitos = soloDigitos.substring(2); // Eliminar "51"
+            } else if (soloDigitos.startsWith("1") && soloDigitos.length() == 11) {
+                soloDigitos = soloDigitos.substring(1); // Eliminar "1" (USA/Canada)
+            } else if (soloDigitos.startsWith("52")) {
+                soloDigitos = soloDigitos.substring(2); // Eliminar "52" (México)
+            } else if (soloDigitos.startsWith("34") || soloDigitos.startsWith("57")) {
+                soloDigitos = soloDigitos.substring(2); // Eliminar código de 2 dígitos
+            }
+        }
+        
+        return soloDigitos;
+    }
+
+    // =====================================================
+    // �🧩 MÉTODO AUXILIAR DE MAPEADO
+    // =====================================================
     private ClienteResponse mapearAResponse(Cliente cliente) {
-        ClienteResponse.ClienteResponseBuilder builder = ClienteResponse.builder()
+    ClienteResponse.ClienteResponseBuilder builder = ClienteResponse.builder()
                 .id(cliente.getId())
                 .nombre(cliente.getNombre())
                 .apellido(cliente.getApellido())
@@ -201,9 +298,27 @@ public class ClienteServiceImpl implements ClienteService {
                 .fechaRegistro(cliente.getFechaRegistro())
                 .notas(cliente.getNotas());
 
+    // Consultar última asistencia (puede ser null si no tiene)
+    var ultima = asistenciaRepository.findUltimaAsistenciaByClienteId(cliente.getId());
+    builder.ultimaAsistencia(ultima);
+
         if (cliente.getRegistradoPor() != null) {
-            builder.registradoPor(cliente.getRegistradoPor().getNombre() + " " +
-                    cliente.getRegistradoPor().getApellido());
+            builder.registradoPor(
+                    cliente.getRegistradoPor().getNombre() + " " +
+                            cliente.getRegistradoPor().getApellido());
+        }
+
+        // Agregar información de membresía actual si existe
+        if (cliente.getMembresiaActual() != null) {
+            builder.membresiaActual(
+                ClienteResponse.MembresiaInfoDTO.builder()
+                    .id(cliente.getMembresiaActual().getId())
+                    .codigo(cliente.getMembresiaActual().getCodigo())
+                    .nombre(cliente.getMembresiaActual().getNombre())
+                    .duracionDias(cliente.getMembresiaActual().getDuracionDias())
+                    .color(cliente.getMembresiaActual().getColor())
+                    .build()
+            );
         }
 
         return builder.build();

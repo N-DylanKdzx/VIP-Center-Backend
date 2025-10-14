@@ -17,13 +17,10 @@ public class Permiso {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id; // ✅ Cambiado a Long
+    private Long id;
 
     @Column(length=50, nullable=false)
     private String codigo; // Ej: clientes.crear
-
-    @Column(length=100, nullable=false)
-    private String nombre; // ✅ NUEVO: Nombre legible del permiso
 
     @Column(length=50, nullable=false)
     private String modulo;
@@ -33,4 +30,6 @@ public class Permiso {
 
     @Column
     private String descripcion;
+
+
 }

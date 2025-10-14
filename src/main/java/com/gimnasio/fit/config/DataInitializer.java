@@ -7,12 +7,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Component;
-
 import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * Inicializa datos base: permisos, rol admin, usuario admin.
+ * Inicializa datos base: permisos, rol admin, usuario admin, membresías.
  */
 @Component
 @RequiredArgsConstructor
@@ -23,6 +22,7 @@ public class DataInitializer implements CommandLineRunner {
     private final RolPermisoRepository rolPermisoRepository;
     private final UsuarioRepository usuarioRepository;
     private final UsuarioRolRepository usuarioRolRepository;
+    private final MembresiaRepository membresiaRepository;
     private final BCryptPasswordEncoder passwordEncoder;
 
     @Override
@@ -98,8 +98,89 @@ public class DataInitializer implements CommandLineRunner {
             usuarioRolRepository.save(ur);
         }
 
+        // 6. Crear membresías por defecto
+        crearMembresiasIniciales();
+
         // Log simple en consola
         System.out.println("=== DataInitializer completado ===");
+    }
+
+    private void crearMembresiasIniciales() {
+        // Verificar si ya existen membresías
+        if (membresiaRepository.count() > 0) {
+            System.out.println("✅ Membresías ya inicializadas");
+            return;
+        }
+
+        System.out.println("📋 Creando membresías por defecto...");
+
+        List<Membresia> membresias = Arrays.asList(
+            Membresia.builder()
+                .codigo("MENSUAL")
+                .nombre("Membresía Mensual")
+                .descripcion("Acceso completo al gimnasio por 30 días")
+                .duracionDias(30)
+                .precio(new java.math.BigDecimal("50.00"))
+                .activa(true)
+                .color("#3B82F6")
+                .orden(1)
+                .beneficios("Acceso ilimitado, Casilleros, Duchas")
+                .build(),
+
+            Membresia.builder()
+                .codigo("TRIMESTRAL")
+                .nombre("Membresía Trimestral")
+                .descripcion("3 meses de acceso completo con 20% de descuento")
+                .duracionDias(90)
+                .precio(new java.math.BigDecimal("150.00"))
+                .precioDescuento(new java.math.BigDecimal("120.00"))
+                .activa(true)
+                .color("#10B981")
+                .orden(2)
+                .beneficios("Acceso ilimitado, Casilleros, Duchas, 1 clase grupal gratis")
+                .build(),
+
+            Membresia.builder()
+                .codigo("SEMESTRAL")
+                .nombre("Membresía Semestral")
+                .descripcion("6 meses de acceso con 33% de descuento")
+                .duracionDias(180)
+                .precio(new java.math.BigDecimal("300.00"))
+                .precioDescuento(new java.math.BigDecimal("200.00"))
+                .activa(true)
+                .color("#F59E0B")
+                .orden(3)
+                .beneficios("Acceso ilimitado, Casilleros, Duchas, 3 clases grupales gratis, Descuento 10% en suplementos")
+                .build(),
+
+            Membresia.builder()
+                .codigo("ANUAL")
+                .nombre("Membresía Anual")
+                .descripcion("12 meses de acceso con 42% de descuento - ¡Mejor oferta!")
+                .duracionDias(365)
+                .precio(new java.math.BigDecimal("600.00"))
+                .precioDescuento(new java.math.BigDecimal("350.00"))
+                .activa(true)
+                .color("#EF4444")
+                .orden(4)
+                .beneficios("Acceso ilimitado 24/7, Casilleros, Duchas, Clases grupales ilimitadas, Descuento 20% en suplementos, 1 sesión de entrenamiento personal gratis")
+                .build(),
+
+            Membresia.builder()
+                .codigo("SEMANAL")
+                .nombre("Pase Semanal")
+                .descripcion("Perfecto para probar el gimnasio - 7 días")
+                .duracionDias(7)
+                .precio(new java.math.BigDecimal("20.00"))
+                .activa(true)
+                .color("#8B5CF6")
+                .orden(0)
+                .beneficios("Acceso completo por 7 días")
+                .build()
+        );
+
+        membresiaRepository.saveAll(membresias);
+        System.out.println("✅ " + membresias.size() + " membresías creadas exitosamente");
     }
 
     private Map<String, Permiso> crearPermisosBase() {
@@ -135,7 +216,6 @@ public class DataInitializer implements CommandLineRunner {
                 
                 Permiso nuevo = new Permiso();
                 nuevo.setCodigo(code);
-                nuevo.setNombre(generarNombrePermiso(code)); // ✅ EPIC 2.5: campo requerido
                 nuevo.setModulo(modulo);
                 nuevo.setAccion(accion);
                 nuevo.setDescripcion("Permiso " + code);
@@ -146,31 +226,4 @@ public class DataInitializer implements CommandLineRunner {
         return result;
     }
     
-    /**
-     * Genera un nombre legible para el permiso basado en su código
-     */
-    private String generarNombrePermiso(String codigo) {
-        return switch (codigo) {
-            case "clientes.crear" -> "Crear Cliente";
-            case "clientes.leer" -> "Ver Clientes";
-            case "clientes.actualizar" -> "Actualizar Cliente";
-            case "clientes.eliminar" -> "Eliminar Cliente";
-            case "usuarios.crear" -> "Crear Usuario";
-            case "usuarios.leer" -> "Ver Usuarios";
-            case "usuarios.actualizar" -> "Actualizar Usuario";
-            case "usuarios.eliminar" -> "Eliminar Usuario";
-            case "usuarios.asignar_roles" -> "Asignar Roles";
-            case "roles.crear" -> "Crear Rol";
-            case "roles.leer" -> "Ver Roles";
-            case "roles.actualizar" -> "Actualizar Rol";
-            case "roles.eliminar" -> "Eliminar Rol";
-            case "roles.asignar_permisos" -> "Asignar Permisos";
-            case "permisos.leer" -> "Ver Permisos";
-            case "reportes.ingresos" -> "Reportes de Ingresos";
-            case "reportes.asistencia" -> "Reportes de Asistencia";
-            case "suscripciones.crear" -> "Crear Suscripción";
-            case "suscripciones.renovar" -> "Renovar Suscripción";
-            default -> "Permiso " + codigo;
-        };
-    }
 }

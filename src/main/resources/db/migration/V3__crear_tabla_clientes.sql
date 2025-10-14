@@ -5,7 +5,7 @@
 -- QR se genera en el primer pago confirmado
 
 CREATE TABLE clientes (
-    id INT AUTO_INCREMENT PRIMARY KEY,
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
     
     -- Datos personales
     nombre VARCHAR(100) NOT NULL,
@@ -22,7 +22,7 @@ CREATE TABLE clientes (
     fecha_vencimiento DATE NULL COMMENT 'Se actualiza automáticamente al confirmar pago',
     
     -- Auditoría
-    registrado_por INT NULL COMMENT 'Usuario que registró al cliente',
+    registrado_por BIGINT NULL COMMENT 'Usuario que registró al cliente',
     fecha_registro TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     notas TEXT NULL COMMENT 'Notas internas sobre el cliente',
     
